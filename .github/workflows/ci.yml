@@ -140,12 +140,26 @@ jobs:
       - name: Run the orbitron_mirror role against a scratch daemon
         env:
           ORBITRON_TEST_PORT: 18080
+          ORBITRON_GALAXY_TEST_PORT: 18081
         run: |
           set -euo pipefail
 
           SCRATCH="$(mktemp -d)"
           mkdir -p "$SCRATCH/storage"
           trap 'rm -rf "$SCRATCH"' EXIT
+
+          python3 .github/scripts/mock-galaxy.py "$ORBITRON_GALAXY_TEST_PORT" > "$SCRATCH/galaxy.log" 2>&1 &
+          GALAXY_PID=$!
+          trap 'kill "$GALAXY_PID" 2>/dev/null || true; rm -rf "$SCRATCH"' EXIT
+          galaxy_ready=false
+          for _ in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:${ORBITRON_GALAXY_TEST_PORT}/healthz" >/dev/null 2>&1; then
+              galaxy_ready=true
+              break
+            fi
+            sleep 1
+          done
+          "$galaxy_ready"
 
           go build -o "$SCRATCH/orbitron" .
 
@@ -154,6 +168,7 @@ jobs:
           storage_path: "${SCRATCH}/storage"
           log_path: "${SCRATCH}/orbitron.log"
           tokens_file: "${SCRATCH}/tokens.json"
+          galaxy_base_url: "http://127.0.0.1:${ORBITRON_GALAXY_TEST_PORT}"
           require_auth_pull: false
           max_concurrency: 2
           token_ttl_days: 0
@@ -161,7 +176,7 @@ jobs:
 
           "$SCRATCH/orbitron" --config "$SCRATCH/config.yml" &
           DAEMON_PID=$!
-          trap 'kill "$DAEMON_PID" 2>/dev/null || true; rm -rf "$SCRATCH"' EXIT
+          trap 'kill "$DAEMON_PID" "$GALAXY_PID" 2>/dev/null || true; rm -rf "$SCRATCH"' EXIT
 
           curl_health() { curl -fsS "http://127.0.0.1:${ORBITRON_TEST_PORT}/healthz" >/dev/null; }
           ready=false

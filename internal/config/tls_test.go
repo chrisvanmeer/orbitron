@@ -140,4 +140,7 @@ func TestLoadConfigHonorsTLSPolicy(t *testing.T) {
 	if !cfg.TLS.On() {
 		t.Fatal("expected On() to be true")
 	}
+	if cfg.GalaxyBaseURL != "https://galaxy.ansible.com" {
+		t.Fatalf("GalaxyBaseURL default = %q, want https://galaxy.ansible.com", cfg.GalaxyBaseURL)
+	}
 }

@@ -56,12 +56,15 @@ type ProxyConfig struct {
 type Fetcher struct {
 	storagePath    string
 	manifestPath   string
+	galaxyBaseURL  string
 	httpClient     *http.Client
 	maxConcurrency int
 	tracker        *SyncTracker
 	proxy          ProxyConfig
 	tls            config.TLSConfig
 }
+
+const defaultGalaxyBaseURL = "https://galaxy.ansible.com"
 
 func NewFetcher(storagePath string, maxConcurrency int, proxy ProxyConfig, tls config.TLSConfig) *Fetcher {
 	manifestPath := filepath.Join(storagePath, "manifests")
@@ -107,6 +110,7 @@ func NewFetcher(storagePath string, maxConcurrency int, proxy ProxyConfig, tls c
 	return &Fetcher{
 		storagePath:    storagePath,
 		manifestPath:   manifestPath,
+		galaxyBaseURL:  defaultGalaxyBaseURL,
 		maxConcurrency: maxConcurrency,
 		tracker:        NewSyncTracker(),
 		proxy:          proxy,
@@ -116,6 +120,27 @@ func NewFetcher(storagePath string, maxConcurrency int, proxy ProxyConfig, tls c
 			Timeout:   30 * time.Second,
 		},
 	}
+}
+
+// SetGalaxyBaseURL configures the Galaxy-compatible API used for collection and
+// role lookups. The base URL is useful for private Galaxy mirrors and local
+// integration tests; an empty value keeps the public Ansible Galaxy default.
+func (f *Fetcher) SetGalaxyBaseURL(baseURL string) error {
+	baseURL = strings.TrimSpace(baseURL)
+	if baseURL == "" {
+		f.galaxyBaseURL = defaultGalaxyBaseURL
+		return nil
+	}
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		return fmt.Errorf("invalid galaxy_base_url: %w", err)
+	}
+	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" ||
+		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return fmt.Errorf("invalid galaxy_base_url %q: expected an http(s) URL with a host and no credentials, query, or fragment", baseURL)
+	}
+	f.galaxyBaseURL = strings.TrimRight(baseURL, "/")
+	return nil
 }
 
 // configured reports whether any forward proxy is explicitly set.
@@ -959,8 +984,7 @@ func roleVersionString(name, version string) string {
 
 // fetchRoleVersions returns the published version tags for a Galaxy V1 role.
 func (f *Fetcher) fetchRoleVersions(roleID int) ([]string, error) {
-	galaxyBase := "https://galaxy.ansible.com"
-	base, err := url.Parse(galaxyBase)
+	base, err := url.Parse(f.galaxyBaseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -969,7 +993,7 @@ func (f *Fetcher) fetchRoleVersions(roleID int) ([]string, error) {
 	var nextURL string
 	for page := 0; page < 100; page++ {
 		if page == 0 {
-			nextURL = fmt.Sprintf("%s/api/v1/roles/%d/versions/", galaxyBase, roleID)
+			nextURL = fmt.Sprintf("%s/api/v1/roles/%d/versions/", f.galaxyBaseURL, roleID)
 		}
 		if nextURL == "" {
 			break
@@ -1020,14 +1044,13 @@ func (f *Fetcher) fetchRoleVersions(roleID int) ([]string, error) {
 // fetchCollectionVersions returns the published versions for a Galaxy V3
 // collection, following the links.next pagination of the versions index.
 func (f *Fetcher) fetchCollectionVersions(namespace, name string) ([]string, error) {
-	galaxyBase := "https://galaxy.ansible.com"
-	base, err := url.Parse(galaxyBase)
+	base, err := url.Parse(f.galaxyBaseURL)
 	if err != nil {
 		return nil, err
 	}
 
 	var versions []string
-	nextURL := fmt.Sprintf("%s/api/v3/plugin/ansible/content/published/collections/index/%s/%s/versions/", galaxyBase, namespace, name)
+	nextURL := fmt.Sprintf("%s/api/v3/plugin/ansible/content/published/collections/index/%s/%s/versions/", f.galaxyBaseURL, namespace, name)
 
 	for page := 0; page < 200 && nextURL != ""; page++ {
 		resp, err := f.httpClient.Get(nextURL)
@@ -1095,7 +1118,7 @@ func resolveGalaxyVersion(versions []string, declared string) (string, error) {
 }
 
 func (f *Fetcher) SyncGalaxyRole(namespace, name, version string) error {
-	apiURL := fmt.Sprintf("https://galaxy.ansible.com/api/v1/roles/?owner__username=%s&name=%s", namespace, name)
+	apiURL := fmt.Sprintf("%s/api/v1/roles/?owner__username=%s&name=%s", f.galaxyBaseURL, namespace, name)
 
 	resp, err := f.httpClient.Get(apiURL)
 	if err != nil {
@@ -1219,7 +1242,7 @@ func (f *Fetcher) SyncGalaxyCollection(namespace, name, version string) error {
 // letting the next sync fetch it fresh.
 func (f *Fetcher) downloadCollectionArtifact(namespace, name, version string) error {
 	// Galaxy V3 direct artifact URL scheme: artifacts/namespace-name-version.tar.gz
-	downloadURL := fmt.Sprintf("https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/%s-%s-%s.tar.gz", namespace, name, version)
+	downloadURL := fmt.Sprintf("%s/api/v3/plugin/ansible/content/published/collections/artifacts/%s-%s-%s.tar.gz", f.galaxyBaseURL, namespace, name, version)
 
 	targetDir := filepath.Join(f.storagePath, "collections", namespace)
 	targetFile := filepath.Join(targetDir, fmt.Sprintf("%s-%s-%s.tar.gz", namespace, name, version))

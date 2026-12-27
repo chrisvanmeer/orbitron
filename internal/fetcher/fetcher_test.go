@@ -1,6 +1,8 @@
 package fetcher
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -307,5 +309,32 @@ func TestDownloadCollectionArtifactSkipsCached(t *testing.T) {
 
 	if err := f.downloadCollectionArtifact("community", "general", "8.5.0"); err != nil {
 		t.Fatalf("downloadCollectionArtifact on cached file returned error: %v", err)
+	}
+}
+
+func TestDownloadCollectionArtifactUsesConfiguredGalaxyBaseURL(t *testing.T) {
+	const artifact = "community-general-8.5.0"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got, want := r.URL.Path, "/private-galaxy/api/v3/plugin/ansible/content/published/collections/artifacts/"+artifact+".tar.gz"; got != want {
+			t.Errorf("request path = %q, want %q", got, want)
+		}
+		_, _ = w.Write([]byte("test archive"))
+	}))
+	defer server.Close()
+
+	f := NewFetcher(t.TempDir(), 2, ProxyConfig{}, config.TLSConfig{})
+	if err := f.SetGalaxyBaseURL(server.URL + "/private-galaxy/"); err != nil {
+		t.Fatalf("SetGalaxyBaseURL: %v", err)
+	}
+	if err := f.downloadCollectionArtifact("community", "general", "8.5.0"); err != nil {
+		t.Fatalf("downloadCollectionArtifact: %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(f.storagePath, "collections", "community", artifact+".tar.gz"))
+	if err != nil {
+		t.Fatalf("read downloaded artifact: %v", err)
+	}
+	if string(got) != "test archive" {
+		t.Errorf("artifact contents = %q, want %q", got, "test archive")
 	}
 }

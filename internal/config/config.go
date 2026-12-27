@@ -66,6 +66,7 @@ type Config struct {
 	StoragePath     string `yaml:"storage_path"`
 	LogPath         string `yaml:"log_path"`
 	TokensFile      string `yaml:"tokens_file"`
+	GalaxyBaseURL   string `yaml:"galaxy_base_url"`
 	RequireAuthPull bool   `yaml:"require_auth_pull"`
 	MaxConcurrency  int    `yaml:"max_concurrency"`
 	// TokenTTLDays is the default lifetime for newly generated administrative
@@ -166,6 +167,7 @@ func GetDefaultConfigYML() string {
 storage_path: "/var/lib/orbitron/storage"
 log_path: "/var/log/orbitron/orbitron.log"
 tokens_file: "/etc/orbitron/tokens.json"
+galaxy_base_url: "https://galaxy.ansible.com"
 
 # Set to true to require authentication for pulling/downloading roles and collections
 # Supports Bearer tokens and Basic Auth (e.g., https://token:<TOKEN>@orbitron.local)
@@ -244,6 +246,7 @@ func LoadConfig(path string) (*Config, error) {
 		StoragePath:     "/var/lib/orbitron/storage",
 		LogPath:         "/var/log/orbitron/orbitron.log",
 		TokensFile:      "/etc/orbitron/tokens.json",
+		GalaxyBaseURL:   "https://galaxy.ansible.com",
 		RequireAuthPull: false,
 		MaxConcurrency:  4,
 		TokenTTLDays:    0,

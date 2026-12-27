@@ -65,6 +65,9 @@ func NewServer(cfg *config.Config) (srv *Server, err error) {
 		sessions:  auth.NewSessionManager(cfg.OIDC.SessionTTL()),
 		startedAt: time.Now(),
 	}
+	if err := srv.fetcher.SetGalaxyBaseURL(cfg.GalaxyBaseURL); err != nil {
+		return nil, err
+	}
 
 	if cfg.OIDC.Enabled && !cfg.OIDC.EnabledAndConfigured() {
 		return nil, fmt.Errorf("oidc is enabled but issuer and/or client_id are not configured")

@@ -200,6 +200,8 @@ listen_addr: "127.0.0.1:8080"
 storage_path: "/var/lib/orbitron/storage"
 log_path: "/var/log/orbitron/orbitron.log"
 tokens_file: "/etc/orbitron/tokens.json"
+# Override this to use a private Galaxy-compatible service.
+galaxy_base_url: "https://galaxy.ansible.com"
 
 # Set to true to require Bearer Token / Basic Auth for client pulls
 require_auth_pull: false
