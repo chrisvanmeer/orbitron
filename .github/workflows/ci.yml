@@ -213,14 +213,18 @@ jobs:
           check_sync_result() {
             logfile="$1"; expected="$2"; label="$3"
             sync_line="$(awk '/Sync the mirror/ {found=1; next} found && /^(ok|changed|skipping):/ {print; exit}' "$logfile")"
-            case "$sync_line" in
-              "$expected":*) ;;
-              *)
-                echo "sync task on $label expected $expected but was: $sync_line"
-                cat "$logfile"
-                exit 1
-                ;;
-            esac
+            if [ "$expected" = changed-or-ok ]; then
+              case "$sync_line" in
+                changed:*|ok:*) return 0 ;;
+              esac
+            else
+              case "$sync_line" in
+                "$expected":*) return 0 ;;
+              esac
+            fi
+            echo "sync task on $label expected $expected but was: $sync_line"
+            cat "$logfile"
+            exit 1
           }
 
           wait_for_version() {
@@ -341,7 +345,11 @@ jobs:
           }
 
           ansible-playbook "$SCRATCH/mirror_all.yml" > "$SCRATCH/run6.log" 2>&1
-          check_sync_result "$SCRATCH/run6.log" changed "run 6 (mirror all)"
+          # The manifest submission starts a background sync. If the two tiny
+          # mocked artifacts land before orbitron_sync snapshots the inventory,
+          # that task correctly reports ok; the storage assertions below prove
+          # the new content was still mirrored.
+          check_sync_result "$SCRATCH/run6.log" changed-or-ok "run 6 (mirror all)"
           before="$(count_gluster)"
           if [ "$before" -eq 0 ]; then
             echo "no gluster.gluster versions mirrored for version 'all'"

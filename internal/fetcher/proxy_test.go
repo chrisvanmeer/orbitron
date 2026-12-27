@@ -2,6 +2,9 @@ package fetcher
 
 import (
 	"net/http"
+	"os"
+	"os/exec"
+	"strings"
 	"testing"
 
 	"orbitron/internal/config"
@@ -104,9 +107,29 @@ func TestProxyFuncCrossSchemeFallback(t *testing.T) {
 }
 
 func TestProxyFuncFallsBackToEnvironment(t *testing.T) {
-	t.Setenv("HTTP_PROXY", "http://env-proxy.internal:8080")
-	t.Setenv("HTTPS_PROXY", "http://env-proxy.internal:8080")
-	t.Setenv("NO_PROXY", "127.0.0.1")
+	const childEnv = "ORBITRON_PROXY_ENV_TEST_CHILD"
+	if os.Getenv(childEnv) != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestProxyFuncFallsBackToEnvironment$")
+		env := make([]string, 0, len(os.Environ())+5)
+		for _, entry := range os.Environ() {
+			key, _, _ := strings.Cut(entry, "=")
+			switch strings.ToUpper(key) {
+			case "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", childEnv:
+				continue
+			}
+			env = append(env, entry)
+		}
+		cmd.Env = append(env,
+			childEnv+"=1",
+			"HTTP_PROXY=http://env-proxy.internal:8080",
+			"HTTPS_PROXY=http://env-proxy.internal:8080",
+			"NO_PROXY=127.0.0.1",
+		)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("environment proxy subprocess failed: %v\n%s", err, output)
+		}
+		return
+	}
 
 	// No explicit config: must honor the process environment.
 	proxyFunc, err := ProxyConfig{}.proxyFunc()
